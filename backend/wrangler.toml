@@ -1,0 +1,14 @@
+name = "shirvaiker-backend"
+main = "src/index.ts"
+compatibility_date = "2024-03-20"
+
+[vars]
+CORS_ORIGIN = "*"
+SANITY_PROJECT_ID = "4cry3z15"
+SANITY_DATASET = "production"
+CONTACT_RECEIVER_EMAIL = "sunil@shirvaikerconsulting.com"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shirvaiker-db"
+database_id = "e8514fda-6af5-4944-98af-9df69314adf5"

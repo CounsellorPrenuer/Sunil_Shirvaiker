@@ -1,0 +1,13 @@
+{
+  "name": "shirvaiker-backend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240329.0",
+    "typescript": "^5.4.3",
+    "wrangler": "^3.38.2"
+  }
+}
