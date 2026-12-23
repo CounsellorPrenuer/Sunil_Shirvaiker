@@ -329,6 +329,96 @@ export default {
       }
     }
 
+    // Razorpay Webhook (auto-capture authorized payments & sync D1 status)
+    if (url.pathname === '/api/webhook/razorpay' && request.method === 'POST') {
+      try {
+        if (!env.RAZORPAY_WEBHOOK_SECRET) {
+          return jsonResponse({ error: 'RAZORPAY_WEBHOOK_SECRET is not configured' }, 500);
+        }
+
+        const rawBody = await request.text();
+        const signature = request.headers.get('x-razorpay-signature') || '';
+        const isValid = await verifyHmacSha256(env.RAZORPAY_WEBHOOK_SECRET, rawBody, signature);
+
+        if (!isValid) {
+          return jsonResponse({ error: 'Invalid webhook signature' }, 400);
+        }
+
+        const eventData: any = JSON.parse(rawBody);
+        const event = eventData.event;
+        const payment = eventData.payload?.payment?.entity;
+
+        if (event === 'payment.authorized' && payment?.id) {
+          if (payment.status === 'authorized') {
+            const authHeader = 'Basic ' + btoa(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`);
+            const captureRes = await fetch(`https://api.razorpay.com/v1/payments/${payment.id}/capture`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: authHeader,
+              },
+              body: JSON.stringify({
+                amount: payment.amount,
+                currency: payment.currency || 'INR',
+              }),
+            });
+
+            if (!captureRes.ok) {
+              const captureErr = await captureRes.text();
+              console.error('Webhook capture failed:', captureErr);
+              return jsonResponse({ error: 'Webhook capture failed', details: captureErr }, 502);
+            }
+          }
+
+          if (env.DB && payment.order_id) {
+            try {
+              await env.DB.prepare(
+                `UPDATE payment_leads
+                 SET payment_id = ?, status = 'paid'
+                 WHERE order_id = ?`
+              )
+                .bind(payment.id, payment.order_id)
+                .run();
+            } catch (dbErr) {
+              console.error('D1 webhook update error:', dbErr);
+            }
+          }
+        } else if ((event === 'payment.captured' || event === 'order.paid') && payment?.order_id) {
+          if (env.DB) {
+            try {
+              await env.DB.prepare(
+                `UPDATE payment_leads
+                 SET payment_id = ?, status = 'paid'
+                 WHERE order_id = ?`
+              )
+                .bind(payment.id || '', payment.order_id)
+                .run();
+            } catch (dbErr) {
+              console.error('D1 webhook update error:', dbErr);
+            }
+          }
+        } else if (event === 'payment.failed' && payment?.order_id) {
+          if (env.DB) {
+            try {
+              await env.DB.prepare(
+                `UPDATE payment_leads
+                 SET payment_id = ?, status = 'failed'
+                 WHERE order_id = ? AND status != 'paid'`
+              )
+                .bind(payment.id || '', payment.order_id)
+                .run();
+            } catch (dbErr) {
+              console.error('D1 webhook failed-status update error:', dbErr);
+            }
+          }
+        }
+
+        return jsonResponse({ received: true, event });
+      } catch (err: any) {
+        return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
     // Contact Us Form Submission
     if (url.pathname === '/api/contact' && request.method === 'POST') {
       try {
